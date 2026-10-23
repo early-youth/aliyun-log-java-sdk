@@ -13,18 +13,46 @@ import com.aliyun.openservices.log.http.client.ClientConfiguration;
 import com.aliyun.openservices.log.http.signer.SignVersion;
 import com.aliyun.openservices.log.request.*;
 import com.aliyun.openservices.log.response.*;
-import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.util.Base64;
 
-// One SDK operation per process; lifecycle, assertions and cleanup belong to the E2E Runner.
+// Native SDK bridge; lifecycle, assertions and cleanup belong to the E2E Runner.
 public class GraphStoreManagementE2ETool {
     public static void main(String[] args) throws Exception {
-        ByteArrayOutputStream input = new ByteArrayOutputStream();
-        byte[] buffer = new byte[4096];
-        int count;
-        while ((count = System.in.read(buffer)) != -1) input.write(buffer, 0, count);
-        JSONObject p = JSON.parseObject(new String(input.toByteArray(), "UTF-8"));
+        boolean stream = args.length == 1 && "--stream".equals(args[0]);
+        if (args.length > 0 && !stream) throw new IllegalArgumentException("unsupported bridge argument");
+        java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(System.in, "UTF-8"));
+        String input;
+        if (stream) {
+            input = reader.readLine();
+            if (input == null) return;
+        } else {
+            StringBuilder text = new StringBuilder();
+            char[] buffer = new char[4096];
+            int count;
+            while ((count = reader.read(buffer)) != -1) text.append(buffer, 0, count);
+            input = text.toString();
+        }
+        JSONObject first = JSON.parseObject(input);
+        Client client = createClient(first);
+        try {
+            JSONObject p = first;
+            while (true) {
+                for (String field : new String[]{"endpoint", "dial_address", "signature_version", "region", "bad_credentials", "timeout_ms"}) {
+                    if (!java.util.Objects.equals(first.get(field), p.get(field)))
+                        throw new IllegalArgumentException("stream SDK configuration cannot change");
+                }
+                invoke(p, client, stream);
+                if (!stream || (input = reader.readLine()) == null) break;
+                p = JSON.parseObject(input);
+            }
+        } finally {
+            client.shutdown();
+        }
+    }
+
+    private static Client createClient(JSONObject p) {
         String key = System.getenv("GRAPHSTORE_E2E_ACCESS_KEY_ID");
         String secret = System.getenv("GRAPHSTORE_E2E_ACCESS_KEY_SECRET");
         int timeout = p.getIntValue("timeout_ms");
@@ -44,7 +72,11 @@ public class GraphStoreManagementE2ETool {
             configuration.setSignatureVersion(SignVersion.V4);
             configuration.setRegion(p.getString("region"));
         }
-        Client client = new Client(p.getString("endpoint"), key, secret, configuration);
+        return new Client(p.getString("endpoint"), key, secret, configuration);
+    }
+
+    private static void invoke(JSONObject p, Client client, boolean stream) throws Exception {
+        long started = System.nanoTime();
         String project = p.getString("project"), name = p.getString("store_name");
         JSONObject output = new JSONObject(true);
         JSONObject body = new JSONObject(true);
@@ -136,23 +168,29 @@ public class GraphStoreManagementE2ETool {
                 output.put("local_error", true); output.put("error_code", "SDK_LOCAL_ERROR");
                 output.put("error_message", error.GetErrorMessage());
             } else {
-                if (error.getHttpCode() <= 0) throw error;
+                if (error.getHttpCode() <= 0) {
+                    if (!stream) throw error;
+                    output.put("http_status", 0); output.put("request_id", "");
+                    output.put("error_code", "SDK_TRANSPORT_ERROR");
+                    output.put("error_message", "SDK transport or decode failure; result may be unknown");
+                } else {
                 output.put("http_status", error.getHttpCode()); output.put("request_id", error.getRequestId());
                 output.put("error_code", error.getErrorCode());
                 output.put("error_message", error.GetErrorMessage());
+                }
             }
             output.put("body", body);
         } catch (IllegalArgumentException error) {
             output.put("http_status", 0); output.put("request_id", "");
             output.put("local_error", true); output.put("error_code", "SDK_LOCAL_ERROR");
             output.put("error_message", error.getMessage()); output.put("body", body);
-        } finally {
-            client.shutdown();
         }
+        if (stream) output.put("elapsed_us", (System.nanoTime() - started) / 1000);
         // 查询对象中的 null 属性也是结果的一部分，不能在桥接输出时省略。
         String encoded = "GetGraphStoreData".equals(p.getString("action"))
                 ? JSON.toJSONString(output, SerializerFeature.WriteMapNullValue) : JSON.toJSONString(output);
         System.out.write(encoded.getBytes("UTF-8"));
         System.out.write('\n');
+        System.out.flush();
     }
 }
