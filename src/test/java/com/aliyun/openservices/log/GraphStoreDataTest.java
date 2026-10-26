@@ -442,10 +442,77 @@ public class GraphStoreDataTest {
         throw new AssertionError("unreachable");
     }
 
+
+    @Test
+    public void queryMetaSurvivesSuccessAndErrors() throws Exception {
+        ClientConfiguration config = new ClientConfiguration();
+        config.setRetryDisabled(true);
+        String nested = "{\"text\":\"雪\\u0000tail\",\"n\":18446744073709551615,\"nested\":[null,true,{\"error\":\"original\"}]}";
+        for (String meta : new String[]{null, "null", "{}", nested}) {
+            for (String format : new String[]{"json", "typed_json"}) {
+                for (String outcome : new String[]{"success", "incomplete"}) {
+                    for (boolean compressed : new boolean[]{false, true}) {
+                        try (Wire wire = new Wire(config, null)) {
+                            String body = "{\"status\":\"" + outcome + "\",\"data\":{\"fields\":[],\"values\":[]}";
+                            if (meta != null) body += ",\"meta\":" + meta;
+                            body += "}";
+                            byte[] raw = body.getBytes(StandardCharsets.UTF_8);
+                            wire.responseBody = compressed ? LZ4Encoder.compressToLhLz4Chunk(raw) : raw;
+                            if (compressed) {
+                                wire.responseHeaders.put(Consts.CONST_X_SLS_COMPRESSTYPE, "lz4");
+                                wire.responseHeaders.put(Consts.CONST_X_SLS_BODYRAWSIZE, String.valueOf(raw.length));
+                            }
+                            GetGraphStoreDataRequest request = new GetGraphStoreDataRequest("project", "store", "RETURN 1");
+                            request.setResultFormat(format);
+                            GetGraphStoreDataResponse result = wire.client.getGraphStoreData(request);
+                            assertEquals(JSONObject.parseObject(meta), result.getMeta());
+                            assertEquals(outcome, result.getStatus());
+                        }
+                    }
+                }
+                for (int status : new int[]{400, 500}) {
+                    try (Wire wire = new Wire(config, null)) {
+                        wire.status = status;
+                        wire.errorResponse = "{\"status\":\"error\",\"error_code\":\"InternalServerError\",\"error\":\"Public message unchanged\""
+                                + (meta == null ? "" : ",\"meta\":" + meta) + "}";
+                        LogException error = expect("InternalServerError", () -> wire.client.getGraphStoreData(QUERY));
+                        assertEquals(JSONObject.parseObject(meta), error.getMeta());
+                        assertEquals("Public message unchanged", error.GetErrorMessage());
+                        assertEquals("request-id", error.getRequestId());
+                        assertEquals(status, error.getHttpCode());
+                        assertEquals(wire.errorResponse, error.getRawResponseError());
+                    }
+                }
+            }
+        }
+        LogException ordinary = new LogException(400, "ParameterInvalid", "ordinary", "id",
+                "{\"errorCode\":\"ParameterInvalid\",\"errorMessage\":\"ordinary\",\"meta\":{\"ignored\":true}}");
+        assertNull(ordinary.getMeta());
+        assertNull(new LogException("ClientError", "network", "").getMeta());
+    }
+
+    @Test
+    public void malformedQueryErrorMetaUsesNativeException() throws Exception {
+        ClientConfiguration config = new ClientConfiguration();
+        config.setRetryDisabled(true);
+        try (Wire wire = new Wire(config, null)) {
+            for (int status : new int[]{400, 500}) {
+                wire.status = status;
+                for (String meta : new String[]{"42", "[]", "\"text\"", "true"}) {
+                    wire.errorResponse = "{\"status\":\"error\",\"error_code\":\"InvalidQuery\",\"error\":\"detail\",\"meta\":" + meta + "}";
+                    LogException error = expect("InvalidErrorResponse", () -> wire.client.getGraphStoreData(QUERY));
+                    assertEquals(status, error.getHttpCode());
+                    assertEquals("request-id", error.getRequestId());
+                    assertNull(error.getMeta());
+                }
+            }
+        }
+    }
+
     private static class Wire extends DefaultServiceClient implements AutoCloseable {
         final Client client;
         int calls, networkFailures, status = 200;
-        String uri;
+        String uri, errorResponse;
         Map<String, String> headers;
         final Map<String, String> responseHeaders = new HashMap<String, String>();
         byte[] body, responseBody = ROWS.getBytes(StandardCharsets.UTF_8);
@@ -471,6 +538,7 @@ public class GraphStoreDataTest {
             String errorBody = uri.endsWith("/query")
                     ? "{\"status\":\"error\",\"error_code\":\"ServiceError\",\"error\":\"failed\"}"
                     : "{\"errorCode\":\"ServiceError\",\"errorMessage\":\"failed\"}";
+            if (errorResponse != null) errorBody = errorResponse;
             byte[] bytes = status == 200 ? responseBody : errorBody.getBytes(StandardCharsets.UTF_8);
             response.setContent(new ByteArrayInputStream(bytes));
             if (status != 200) response.setErrorResponseAsString(new String(bytes, StandardCharsets.UTF_8));

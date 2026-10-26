@@ -23,19 +23,22 @@ public class GetGraphStoreDataResponse extends Response {
     private final String status;
     private final Stats stats;
     private final List<String> warnings;
+    private final JSONObject meta;
 
-    private GetGraphStoreDataResponse(Map<String, String> headers, Data data, String status, Stats stats, List<String> warnings) {
+    private GetGraphStoreDataResponse(Map<String, String> headers, Data data, String status, Stats stats, List<String> warnings, JSONObject meta) {
         super(headers);
         this.data = data;
         this.status = status;
         this.stats = stats;
         this.warnings = warnings;
+        this.meta = meta;
     }
 
     public Data getData() { return data; }
     public String getStatus() { return status; }
     public Stats getStats() { return stats; }
     public List<String> getWarnings() { return warnings; }
+    public JSONObject getMeta() { return meta; }
 
     public static class Data implements Serializable {
         private static final long serialVersionUID = 1L;
@@ -79,12 +82,12 @@ public class GetGraphStoreDataResponse extends Response {
                 body = LZ4Encoder.decompressFromLhLz4Chunk(body, rawSize);
             }
             JSONObject value = JSON.parseObject(new String(body, StandardCharsets.UTF_8), Feature.DisableSpecialKeyDetect);
-            if (value == null) return new GetGraphStoreDataResponse(response.getHeaders(), null, null, null, null);
+            if (value == null) return new GetGraphStoreDataResponse(response.getHeaders(), null, null, null, null, null);
             JSONObject data = value.getJSONObject("data");
             JSONObject stats = value.getJSONObject("stats");
             return new GetGraphStoreDataResponse(response.getHeaders(),
                     data == null ? null : new Data(data), value.getString("status"), stats == null ? null : new Stats(stats),
-                    value.getObject("warnings", new TypeReference<List<String>>() {}));
+                    value.getObject("warnings", new TypeReference<List<String>>() {}), value.getJSONObject("meta"));
         } catch (LogException | RuntimeException | StackOverflowError cause) {
             LogException error = new LogException(ErrorCodes.BAD_RESPONSE,
                     "invalid GraphStore query response", cause, response.getRequestId());

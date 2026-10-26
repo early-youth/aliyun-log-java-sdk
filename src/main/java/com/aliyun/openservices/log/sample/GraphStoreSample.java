@@ -256,6 +256,7 @@ public class GraphStoreSample {
         do {
             GetGraphStoreDataResponse response = client.getGraphStoreData(request);
             printResponse("GetGraphStoreData", response);
+            if (response.getMeta() != null) System.out.println("Meta: " + response.getMeta());
             observed = "data=" + JSONObject.toJSONString(response.getData())
                     + ", status=" + response.getStatus();
             if ("success".equals(response.getStatus()) && response.getData() != null

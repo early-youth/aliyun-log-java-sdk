@@ -107,6 +107,7 @@ public class GraphStoreManagementE2ETool {
                     output.put("status", r.getStatus());
                     if (r.getWarnings() != null) output.put("warnings", r.getWarnings());
                     if (r.getStats() != null) output.put("stats", r.getStats());
+                    if (r.getMeta() != null) output.put("meta", r.getMeta());
                     break;
                 }
                 case "CreateGraphStore": {
@@ -177,6 +178,7 @@ public class GraphStoreManagementE2ETool {
                 output.put("http_status", error.getHttpCode()); output.put("request_id", error.getRequestId());
                 output.put("error_code", error.getErrorCode());
                 output.put("error_message", error.GetErrorMessage());
+                if (error.getMeta() != null) output.put("meta", error.getMeta());
                 }
             }
             output.put("body", body);

@@ -4,6 +4,7 @@
 package com.aliyun.openservices.log.exception;
 
 import com.alibaba.fastjson.JSONObject;
+import com.alibaba.fastjson.JSONException;
 import com.alibaba.fastjson.parser.Feature;
 import com.aliyun.openservices.log.common.Consts;
 
@@ -25,6 +26,8 @@ public class LogException extends Exception {
     private String rawResponseError;
 
     private JSONObject accessDeniedDetail;
+
+    private JSONObject meta;
 
     /**
      * Construct LogException
@@ -92,6 +95,13 @@ public class LogException extends Exception {
         }
         JSONObject object = JSONObject.parseObject(rawResponseError, Feature.DisableSpecialKeyDetect);
         this.accessDeniedDetail = object.getJSONObject(Consts.ACCESS_DENIED_DETAIL);
+        if ("error".equals(object.getString("status"))) {
+            Object value = object.get("meta");
+            if (value != null && !(value instanceof JSONObject)) {
+                throw new JSONException("GraphStore query meta must be an object");
+            }
+            this.meta = (JSONObject) value;
+        }
     }
 
     /**
@@ -172,6 +182,11 @@ public class LogException extends Exception {
 
     public void setRawResponseError(String rawResponseError) {
         this.rawResponseError = rawResponseError;
+    }
+
+    /** Optional metadata from the GraphStore query error response. */
+    public JSONObject getMeta() {
+        return meta;
     }
 
     public JSONObject getAccessDeniedDetail() {
