@@ -45,6 +45,11 @@ public final class GraphStoreSchemaCodec {
 
     public static GraphStoreBaseSchema readBaseSchema(JSONObject value) {
         if (value == null) return null;
+        if (value.get("version") != null) {
+            long version = integer(value, "version");
+            if (version <= 0 || version > 0xffffffffL)
+                throw new IllegalArgumentException("invalid GraphStore version");
+        }
         JSONObject bean = (JSONObject) value.clone();
         JSONArray layouts = bean.getJSONArray("graphLayouts");
         bean.remove("graphLayouts");

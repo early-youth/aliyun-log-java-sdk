@@ -246,3 +246,6 @@ Typed JSON applies only to cells, not meta. The SDK keeps Front's final error co
 including the existing per-code public message for HTTP 500. Local/network errors do not invent meta.
 
 Read `response.getMeta()` or `exception.getMeta()` (`JSONObject`); `getRawResponseError()` remains available on `LogException`.
+
+BaseSchema `version` is read-only and assigned by Master (currently 1). Read responses and generic
+Schema JSON retain it; CreateGraphStore serialization omits it, and BaseSchema updates cannot set it.

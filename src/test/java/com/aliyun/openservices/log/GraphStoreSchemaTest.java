@@ -13,6 +13,26 @@ import static org.junit.Assert.*;
 
 public class GraphStoreSchemaTest {
     @Test
+    public void storeVersionIsReadOnly() {
+        JSONObject json = new JSONObject();
+        json.put("version", 1);
+        GraphStoreBaseSchema base = GraphStoreSchemaCodec.readBaseSchema(json);
+        assertEquals(Long.valueOf(1), base.getVersion());
+        assertEquals(Long.valueOf(1), GraphStoreSchemaCodec.encode(base).getLong("version"));
+        com.aliyun.openservices.log.request.CreateGraphStoreRequest request =
+                new com.aliyun.openservices.log.request.CreateGraphStoreRequest("p", "s", 2, base);
+        assertFalse(((JSONObject) request.getBody()).getJSONObject("baseSchema").containsKey("version"));
+        assertEquals(Long.valueOf(1), base.getVersion());
+        for (Object invalid : new Object[]{0, -1, 4294967296L, 1.5, "1"}) {
+            json.put("version", invalid);
+            try {
+                GraphStoreSchemaCodec.readBaseSchema(json);
+                fail("invalid version accepted: " + invalid);
+            } catch (IllegalArgumentException expected) { }
+        }
+    }
+
+    @Test
     public void updateUsesNativeBindingAndReplacementFields() {
         JSONObject input = wire(GraphStoreManagementTest.update("one"));
         input.put("ttlSeconds", null);

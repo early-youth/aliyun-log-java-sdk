@@ -58,7 +58,9 @@ public class CreateGraphStoreRequest extends BasicRequest {
         JSONObject body = new JSONObject();
         body.put("storeName", storeName);
         body.put("shardCount", shardCount);
-        body.put("baseSchema", GraphStoreSchemaCodec.encode(baseSchema));
+        JSONObject schema = GraphStoreSchemaCodec.encode(baseSchema);
+        if (schema != null) schema.remove("version");
+        body.put("baseSchema", schema);
         return body;
     }
 }

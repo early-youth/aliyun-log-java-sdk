@@ -6,6 +6,8 @@ import java.util.List;
 /** Logical GraphStore schema; physical IDs, roles and versions remain service owned. */
 public class GraphStoreBaseSchema implements Serializable {
     private static final long serialVersionUID = 1L;
+    /** Read-only Store version assigned by Master. */
+    private Long version;
     /** Required time state setting. */
     private Boolean timeStateEnable;
     /** Required positive seconds; validated by the service. */
@@ -22,6 +24,9 @@ public class GraphStoreBaseSchema implements Serializable {
     private GraphStoreEdgeLayout edgeLayout;
 
     public GraphStoreBaseSchema() { }
+
+    public Long getVersion() { return version; }
+    public void setVersion(Long version) { this.version = version; }
 
     public GraphStoreBaseSchema(Boolean timeStateEnable, Long ttlSeconds, Boolean indexEnable, GraphStoreVertexLayout vertexLayout, GraphStoreEdgeLayout edgeLayout) {
         this.timeStateEnable = timeStateEnable;
