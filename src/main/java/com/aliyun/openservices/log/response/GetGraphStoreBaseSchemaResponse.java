@@ -7,14 +7,12 @@ public class GetGraphStoreBaseSchemaResponse extends Response {
     private static final long serialVersionUID = 1L;
     private final int projectId;
     private final String storeName;
-    private final long storeId;
     private final GraphStoreBaseSchema baseSchema;
 
-    public GetGraphStoreBaseSchemaResponse(Map<String, String> headers, int projectId, String storeName, long storeId, GraphStoreBaseSchema baseSchema) {
+    public GetGraphStoreBaseSchemaResponse(Map<String, String> headers, int projectId, String storeName, GraphStoreBaseSchema baseSchema) {
         super(headers);
         this.projectId = projectId;
         this.storeName = storeName;
-        this.storeId = storeId;
         this.baseSchema = baseSchema;
     }
 
@@ -24,10 +22,6 @@ public class GetGraphStoreBaseSchemaResponse extends Response {
 
     public String getStoreName() {
         return storeName;
-    }
-
-    public long getStoreId() {
-        return storeId;
     }
 
     public GraphStoreBaseSchema getBaseSchema() {

@@ -19,7 +19,6 @@ import com.aliyun.openservices.log.response.*;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
-import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
@@ -31,7 +30,29 @@ public class GraphStoreManagementTest {
             + "\"state\":\"READY\",\"currentShardCount\":2}";
     private static final String SCHEMA = JSONObject.toJSONString(collection("9223372036854775807"));
     private static final String STORE_WITH_SHARDS = STORE.substring(0, STORE.length() - 1)
-            + ",\"shards\":[{\"shardId\":2},{\"shardId\":7}]}";
+            + ",\"shards\":[{\"shardId\":2,\"status\":\"readonly\",\"inclusiveBeginKey\":\"00000000000000000000000000000001\",\"exclusiveEndKey\":\"ffffffffffffffffffffffffffffffff\",\"createTime\":1795770429},{\"shardId\":7,\"status\":\"readonly\",\"inclusiveBeginKey\":\"00000000000000000000000000000001\",\"exclusiveEndKey\":\"ffffffffffffffffffffffffffffffff\",\"createTime\":1795770429}]}";
+
+    @Test
+    public void shardRangeMetadataIsStrict() throws Exception {
+        CapturingClient client = new CapturingClient();
+        JSONObject shard = JSONObject.parseObject("{\"shardId\":0,\"status\":\"readonly\","
+                + "\"inclusiveBeginKey\":\"00000000000000000000000000000001\","
+                + "\"exclusiveEndKey\":\"ffffffffffffffffffffffffffffffff\",\"createTime\":9223372036854775807}");
+        for (String key : new String[]{"shardId", "status", "inclusiveBeginKey", "exclusiveEndKey", "createTime"}) {
+            Object original = shard.remove(key);
+            client.responseBody = STORE.substring(0, STORE.length() - 1) + ",\"shards\":[" + shard.toJSONString() + "]}";
+            expectBadResponse(() -> client.getGraphStore(new GetGraphStoreRequest("project", "store")));
+            shard.put(key, null);
+            client.responseBody = STORE.substring(0, STORE.length() - 1) + ",\"shards\":[" + JSONObject.toJSONString(shard, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue) + "]}";
+            expectBadResponse(() -> client.getGraphStore(new GetGraphStoreRequest("project", "store")));
+            shard.put(key, original);
+        }
+        client.responseBody = STORE.substring(0, STORE.length() - 1) + ",\"shards\":[" + shard.toJSONString() + "]}";
+        GetGraphStoreResponse result = client.getGraphStore(new GetGraphStoreRequest("project", "store"));
+        assertEquals("00000000000000000000000000000001", result.getShards().get(0).getInclusiveBeginKey());
+        assertEquals(Long.MAX_VALUE, result.getShards().get(0).getCreateTime());
+        assertFalse(JSONObject.toJSONString(result).contains("storeId"));
+    }
 
     @Test
     public void mutationsUseNativeRequestAndResponse() throws Exception {
@@ -51,12 +72,12 @@ public class GraphStoreManagementTest {
         client.splitGraphStoreShard(split);
         client.check(HttpMethod.POST, "/graphstore/store/shards/4/split");
         assertEquals(0, client.body.length);
-        split.setSplitHash(BigInteger.ZERO);
+        split.setSplitHash("00000000000000000000000000000001");
         client.splitGraphStoreShard(split);
-        assertEquals("{\"splitHash\":0}", new String(client.body, StandardCharsets.UTF_8));
-        split.setSplitHash(new BigInteger("18446744073709551615"));
+        assertEquals("{\"splitHash\":\"00000000000000000000000000000001\"}", new String(client.body, StandardCharsets.UTF_8));
+        split.setSplitHash("fffffffffffffffffffffffffffffffe");
         client.splitGraphStoreShard(split);
-        assertEquals("{\"splitHash\":18446744073709551615}", new String(client.body, StandardCharsets.UTF_8));
+        assertEquals("{\"splitHash\":\"fffffffffffffffffffffffffffffffe\"}", new String(client.body, StandardCharsets.UTF_8));
 
         client.createGraphStoreCollectionSchema(new CreateGraphStoreCollectionSchemaRequest("project", "store", collection("雪")));
         client.check(HttpMethod.POST, "/graphstore/store/collectionschemas");
@@ -130,11 +151,10 @@ public class GraphStoreManagementTest {
         client.listGraphStores(list);
         assertTrue(client.parameters.isEmpty());
 
-        client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"storeId\":9223372036854775807,"
+        client.responseBody = "{\"projectId\":1,\"storeName\":\"store\","
                 + "\"baseSchema\":" + GraphStoreSchemaCodec.encode(base()).toJSONString() + "}";
         GetGraphStoreBaseSchemaResponse base = client.getGraphStoreBaseSchema(new GetGraphStoreBaseSchemaRequest("project", "store"));
         client.check(HttpMethod.GET, "/graphstore/store/baseschema");
-        assertEquals(Long.MAX_VALUE, base.getStoreId());
         assertEquals(Long.valueOf(Long.MAX_VALUE), base.getBaseSchema().getTtlSeconds());
 
         client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"collectionSchema\":" + SCHEMA + "}";
@@ -206,7 +226,7 @@ public class GraphStoreManagementTest {
     @Test
     public void missingSchemaValuesUseNativeNulls() throws Exception {
         CapturingClient client = new CapturingClient();
-        client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"storeId\":1}";
+        client.responseBody = "{\"projectId\":1,\"storeName\":\"store\"}";
         assertNull(client.getGraphStoreBaseSchema(new GetGraphStoreBaseSchemaRequest("project", "store")).getBaseSchema());
         assertNull(client.getGraphStoreCollectionSchema(new GetGraphStoreCollectionSchemaRequest("project", "store", "one")).getCollectionSchema());
         assertNull(client.listGraphStoreCollectionSchemas(new ListGraphStoreCollectionSchemasRequest("project", "store")).getCollectionSchemas());
@@ -304,7 +324,7 @@ public class GraphStoreManagementTest {
                 new UpdateGraphStoreCollectionSchemaRequest("project", "store", "aa", null)));
         expectInvalid(() -> client.getGraphStore(new GetGraphStoreRequest("", "store")));
         expectInvalid(() -> client.deleteGraphStore(new DeleteGraphStoreRequest("project", "../logstores/store")));
-        for (BigInteger hash : new BigInteger[]{BigInteger.valueOf(-1), BigInteger.ONE.shiftLeft(64)}) {
+        for (String hash : new String[]{"", "0", "00000000000000000000000000000000", "ffffffffffffffffffffffffffffffff", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE"}) {
             SplitGraphStoreShardRequest request = new SplitGraphStoreShardRequest("project", "store", 0);
             request.setSplitHash(hash);
             expectInvalid(() -> client.splitGraphStoreShard(request));
@@ -360,19 +380,15 @@ public class GraphStoreManagementTest {
             client.responseBody = body;
             expectBadResponse(() -> client.getGraphStore(new GetGraphStoreRequest("project", "store")));
         }
-        for (String id : new String[]{"null", "1.5", "\"42\"", "9223372036854775808"}) {
-            client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"storeId\":" + id + ",\"baseSchema\":{}}";
-            expectBadResponse(() -> client.getGraphStoreBaseSchema(new GetGraphStoreBaseSchemaRequest("project", "store")));
-        }
         client.responseBody = "{\"stores\":[{}],\"count\":1,\"total\":1}";
         expectBadResponse(() -> client.listGraphStores(new ListGraphStoresRequest("project")));
         client.responseBody = "{\"stores\":[],\"count\":9223372036854775808,\"total\":0}";
         expectBadResponse(() -> client.listGraphStores(new ListGraphStoresRequest("project")));
-        client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"storeId\":1,\"baseSchema\":[]}";
+        client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"baseSchema\":[]}";
         expectBadResponse(() -> client.getGraphStoreBaseSchema(new GetGraphStoreBaseSchemaRequest("project", "store")));
         client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"collectionSchemas\":[],\"nextPageToken\":null}";
         assertNull(client.listGraphStoreCollectionSchemas(new ListGraphStoreCollectionSchemasRequest("project", "store")).getNextPageToken());
-        for (String shards : new String[]{"[]", "[{\"shardId\":2},{\"shardId\":1}]", "[{\"shardId\":1},{\"shardId\":1}]"}) {
+        for (String shards : new String[]{"[]", "[{\"shardId\":2,\"status\":\"readonly\",\"inclusiveBeginKey\":\"00000000000000000000000000000001\",\"exclusiveEndKey\":\"ffffffffffffffffffffffffffffffff\",\"createTime\":1795770429},{\"shardId\":1,\"status\":\"readonly\",\"inclusiveBeginKey\":\"00000000000000000000000000000001\",\"exclusiveEndKey\":\"ffffffffffffffffffffffffffffffff\",\"createTime\":1795770429}]", "[{\"shardId\":1,\"status\":\"readonly\",\"inclusiveBeginKey\":\"00000000000000000000000000000001\",\"exclusiveEndKey\":\"ffffffffffffffffffffffffffffffff\",\"createTime\":1795770429},{\"shardId\":1,\"status\":\"readonly\",\"inclusiveBeginKey\":\"00000000000000000000000000000001\",\"exclusiveEndKey\":\"ffffffffffffffffffffffffffffffff\",\"createTime\":1795770429}]"}) {
             client.responseBody = STORE.substring(0, STORE.length() - 1) + ",\"diagnostic\":true,\"shards\":" + shards + "}";
             client.getGraphStore(new GetGraphStoreRequest("project", "store"));
         }

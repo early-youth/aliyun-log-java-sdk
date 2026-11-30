@@ -165,7 +165,7 @@ adaptation. Missing schemas, members and collection-schema lists remain null; co
 also remains null when unset. Optional null values are omitted by native HTTP JSON serialization.
 Actual JSON parsing/conversion errors retain the existing BadResponse handling.
 
-Store IDs remain long; nullable BigInteger splitHash covers uint64 and distinguishes zero.
+Store identity is internal; nullable String splitHash carries a canonical 128-bit hex boundary.
 Offset/size/pageSize and opaque pageToken share Request's parameter table with SetParam/GetParam.
 Typed null setters remove parameters; missing/null nextPageToken means no next page.
 GetGraphStore does not recheck shard count, order or uniqueness. Management IDs/counts
@@ -249,3 +249,16 @@ Read `response.getMeta()` or `exception.getMeta()` (`JSONObject`); `getRawRespon
 
 BaseSchema `version` is read-only and assigned by Master (currently 1). Read responses and generic
 Schema JSON retain it; CreateGraphStore serialization omits it, and BaseSchema updates cannot set it.
+
+## 128-bit Shard ranges
+
+GetGraphStore returns all five Shard fields: shardId, status, inclusiveBeginKey,
+exclusiveEndKey and createTime. Boundaries are exactly 32 lowercase hex characters;
+createTime remains a nonnegative signed 64-bit Unix timestamp in seconds. Missing,
+null, wrong-type, uppercase, short or invalid range values produce the SDK's native
+bad-response error. Shard order and readonly history are preserved.
+Get/List/GetBaseSchema do not expose storeId; internal service identity is unchanged.
+Split accepts an optional string (C++ string overload, Go *string, Java String).
+An explicit splitHash must match [0-9a-f]{32}, excluding zero and all f; omitted values
+stay omitted. Online Split remains unsupported by the service.
+This contract requires rebuilding integration data and upgrading callers together.

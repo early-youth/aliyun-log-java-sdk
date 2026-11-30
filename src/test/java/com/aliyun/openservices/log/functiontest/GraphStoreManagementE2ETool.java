@@ -13,7 +13,6 @@ import com.aliyun.openservices.log.http.client.ClientConfiguration;
 import com.aliyun.openservices.log.http.signer.SignVersion;
 import com.aliyun.openservices.log.request.*;
 import com.aliyun.openservices.log.response.*;
-import java.math.BigInteger;
 import java.util.Base64;
 
 // Native SDK bridge; lifecycle, assertions and cleanup belong to the E2E Runner.
@@ -130,13 +129,13 @@ public class GraphStoreManagementE2ETool {
                 case "DeleteGraphStore": response = client.deleteGraphStore(new DeleteGraphStoreRequest(project, name)); break;
                 case "SplitGraphStoreShard": {
                     SplitGraphStoreShardRequest request = new SplitGraphStoreShardRequest(project, name, p.getIntValue("shard_id"));
-                    if (p.containsKey("split_hash")) request.setSplitHash(new BigInteger(p.getString("split_hash")));
+                    if (p.containsKey("split_hash")) request.setSplitHash(GraphStoreSchemaCodec.field(p, "split_hash", String.class));
                     response = client.splitGraphStoreShard(request); break;
                 }
                 case "GetGraphStoreBaseSchema": {
                     GetGraphStoreBaseSchemaResponse r = client.getGraphStoreBaseSchema(new GetGraphStoreBaseSchemaRequest(project, name));
                     response = r; body.put("projectId", r.getProjectId()); body.put("storeName", r.getStoreName());
-                    body.put("storeId", r.getStoreId()); body.put("baseSchema", GraphStoreSchemaCodec.encode(r.getBaseSchema())); break;
+                    body.put("baseSchema", GraphStoreSchemaCodec.encode(r.getBaseSchema())); break;
                 }
                 case "CreateGraphStoreCollectionSchema":
                     response = client.createGraphStoreCollectionSchema(new CreateGraphStoreCollectionSchemaRequest(project, name, p.getObject("body_json", com.aliyun.openservices.log.common.GraphStoreCollectionSchema.class))); break;

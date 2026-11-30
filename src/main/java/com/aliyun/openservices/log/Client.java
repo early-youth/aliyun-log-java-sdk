@@ -6573,8 +6573,17 @@ public class Client implements LogService {
                 if (!(item instanceof JSONObject)) {
                     throw new IllegalArgumentException("invalid GraphStore shard");
                 }
-                int id = GraphStoreSchemaCodec.int32((JSONObject) item, "shardId");
-                shards.add(new GraphStoreShardInfo(id));
+                JSONObject shard = (JSONObject) item;
+                int id = GraphStoreSchemaCodec.int32(shard, "shardId");
+                String status = GraphStoreSchemaCodec.field(shard, "status", String.class);
+                String begin = GraphStoreSchemaCodec.field(shard, "inclusiveBeginKey", String.class);
+                String end = GraphStoreSchemaCodec.field(shard, "exclusiveEndKey", String.class);
+                long createTime = GraphStoreSchemaCodec.integer(shard, "createTime");
+                if ((!"readwrite".equals(status) && !"readonly".equals(status)) || createTime < 0 ||
+                        !begin.matches("[0-9a-f]{32}") || !end.matches("[0-9a-f]{32}") || begin.compareTo(end) >= 0) {
+                    throw new IllegalArgumentException("invalid GraphStore shard range or status");
+                }
+                shards.add(new GraphStoreShardInfo(id, status, begin, end, createTime));
             }
             return new GetGraphStoreResponse(response.getHeaders(), graphStore, shards);
         } catch (LogException | RuntimeException error) {
@@ -6621,8 +6630,10 @@ public class Client implements LogService {
         CodingUtils.assertStringNotNullOrEmpty(request.GetProject(), "project");
         validateGraphStoreName(request.getStoreName());
         if (request.getSplitHash() != null &&
-                (request.getSplitHash().signum() < 0 || request.getSplitHash().bitLength() > 64)) {
-            throw new LogException(ErrorCodes.INVALID_PARAMETER, "splitHash must be an unsigned 64-bit integer", "");
+                (!request.getSplitHash().matches("[0-9a-f]{32}") ||
+                 request.getSplitHash().equals("00000000000000000000000000000000") ||
+                 request.getSplitHash().equals("ffffffffffffffffffffffffffffffff"))) {
+            throw new LogException(ErrorCodes.INVALID_PARAMETER, "splitHash must be 32 lowercase hex digits strictly inside the hash space", "");
         }
         ResponseMessage response = sendJson(request);
         return new SplitGraphStoreShardResponse(response.getHeaders());
@@ -6640,7 +6651,6 @@ public class Client implements LogService {
             return new GetGraphStoreBaseSchemaResponse(response.getHeaders(),
                     GraphStoreSchemaCodec.int32(value, "projectId"),
                     GraphStoreSchemaCodec.field(value, "storeName", String.class),
-                    GraphStoreSchemaCodec.integer(value, "storeId"),
                     GraphStoreSchemaCodec.readBaseSchema(value.getJSONObject("baseSchema")));
         } catch (LogException | RuntimeException error) {
             throw graphStoreBadResponse(error, response);

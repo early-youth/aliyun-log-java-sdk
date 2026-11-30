@@ -2,14 +2,13 @@ package com.aliyun.openservices.log.request;
 
 import com.aliyun.openservices.log.http.client.HttpMethod;
 import com.alibaba.fastjson.JSONObject;
-import java.math.BigInteger;
 
 /** Request for the SplitGraphStoreShard management API. Schemas are logical JSON objects. */
 public class SplitGraphStoreShardRequest extends BasicRequest {
     private static final long serialVersionUID = 1L;
     private String storeName;
     private int shardId;
-    private BigInteger splitHash;
+    private String splitHash;
 
     public SplitGraphStoreShardRequest(String project, String storeName, int shardId) {
         super(project);
@@ -33,11 +32,11 @@ public class SplitGraphStoreShardRequest extends BasicRequest {
         this.shardId = shardId;
     }
 
-    public BigInteger getSplitHash() {
+    public String getSplitHash() {
         return splitHash;
     }
 
-    public void setSplitHash(BigInteger splitHash) {
+    public void setSplitHash(String splitHash) {
         this.splitHash = splitHash;
     }
 
