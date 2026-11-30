@@ -165,7 +165,7 @@ adaptation. Missing schemas, members and collection-schema lists remain null; co
 also remains null when unset. Optional null values are omitted by native HTTP JSON serialization.
 Actual JSON parsing/conversion errors retain the existing BadResponse handling.
 
-Store identity is internal; nullable String splitHash carries a canonical 128-bit hex boundary.
+Store identity is internal.
 Offset/size/pageSize and opaque pageToken share Request's parameter table with SetParam/GetParam.
 Typed null setters remove parameters; missing/null nextPageToken means no next page.
 GetGraphStore does not recheck shard count, order or uniqueness. Management IDs/counts
@@ -258,7 +258,5 @@ createTime remains a nonnegative signed 64-bit Unix timestamp in seconds. Missin
 null, wrong-type, uppercase, short or invalid range values produce the SDK's native
 bad-response error. Shard order and readonly history are preserved.
 Get/List/GetBaseSchema do not expose storeId; internal service identity is unchanged.
-Split accepts an optional string (C++ string overload, Go *string, Java String).
-An explicit splitHash must match [0-9a-f]{32}, excluding zero and all f; omitted values
-stay omitted. Online Split remains unsupported by the service.
+Online shard splitting is not exposed by the SDK.
 This contract requires rebuilding integration data and upgrading callers together.

@@ -68,17 +68,6 @@ public class GraphStoreManagementTest {
         assertTrue(body.get("baseSchema") instanceof JSONObject);
         assertEquals(Long.MAX_VALUE, body.getJSONObject("baseSchema").getLongValue("ttlSeconds"));
 
-        SplitGraphStoreShardRequest split = new SplitGraphStoreShardRequest("project", "store", 4);
-        client.splitGraphStoreShard(split);
-        client.check(HttpMethod.POST, "/graphstore/store/shards/4/split");
-        assertEquals(0, client.body.length);
-        split.setSplitHash("00000000000000000000000000000001");
-        client.splitGraphStoreShard(split);
-        assertEquals("{\"splitHash\":\"00000000000000000000000000000001\"}", new String(client.body, StandardCharsets.UTF_8));
-        split.setSplitHash("fffffffffffffffffffffffffffffffe");
-        client.splitGraphStoreShard(split);
-        assertEquals("{\"splitHash\":\"fffffffffffffffffffffffffffffffe\"}", new String(client.body, StandardCharsets.UTF_8));
-
         client.createGraphStoreCollectionSchema(new CreateGraphStoreCollectionSchemaRequest("project", "store", collection("雪")));
         client.check(HttpMethod.POST, "/graphstore/store/collectionschemas");
         assertEquals(1, client.jsonBody().size());
@@ -91,7 +80,7 @@ public class GraphStoreManagementTest {
         assertEquals(0, client.body.length);
         client.deleteGraphStore(new DeleteGraphStoreRequest("project", "store"));
         client.check(HttpMethod.DELETE, "/graphstore/store");
-        assertEquals(8, client.calls);
+        assertEquals(5, client.calls);
     }
 
     @Test
@@ -324,11 +313,6 @@ public class GraphStoreManagementTest {
                 new UpdateGraphStoreCollectionSchemaRequest("project", "store", "aa", null)));
         expectInvalid(() -> client.getGraphStore(new GetGraphStoreRequest("", "store")));
         expectInvalid(() -> client.deleteGraphStore(new DeleteGraphStoreRequest("project", "../logstores/store")));
-        for (String hash : new String[]{"", "0", "00000000000000000000000000000000", "ffffffffffffffffffffffffffffffff", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE"}) {
-            SplitGraphStoreShardRequest request = new SplitGraphStoreShardRequest("project", "store", 0);
-            request.setSplitHash(hash);
-            expectInvalid(() -> client.splitGraphStoreShard(request));
-        }
         assertEquals(0, client.calls);
     }
 

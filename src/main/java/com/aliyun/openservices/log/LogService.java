@@ -25,7 +25,6 @@ public interface LogService {
     GetGraphStoreResponse getGraphStore(GetGraphStoreRequest request) throws LogException;
     ListGraphStoresResponse listGraphStores(ListGraphStoresRequest request) throws LogException;
     DeleteGraphStoreResponse deleteGraphStore(DeleteGraphStoreRequest request) throws LogException;
-    SplitGraphStoreShardResponse splitGraphStoreShard(SplitGraphStoreShardRequest request) throws LogException;
     GetGraphStoreBaseSchemaResponse getGraphStoreBaseSchema(GetGraphStoreBaseSchemaRequest request) throws LogException;
     CreateGraphStoreCollectionSchemaResponse createGraphStoreCollectionSchema(CreateGraphStoreCollectionSchemaRequest request) throws LogException;
     GetGraphStoreCollectionSchemaResponse getGraphStoreCollectionSchema(GetGraphStoreCollectionSchemaRequest request) throws LogException;

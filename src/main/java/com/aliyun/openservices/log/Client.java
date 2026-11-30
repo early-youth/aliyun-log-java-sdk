@@ -6625,21 +6625,6 @@ public class Client implements LogService {
     }
 
     @Override
-    public SplitGraphStoreShardResponse splitGraphStoreShard(SplitGraphStoreShardRequest request) throws LogException {
-        CodingUtils.assertParameterNotNull(request, "request");
-        CodingUtils.assertStringNotNullOrEmpty(request.GetProject(), "project");
-        validateGraphStoreName(request.getStoreName());
-        if (request.getSplitHash() != null &&
-                (!request.getSplitHash().matches("[0-9a-f]{32}") ||
-                 request.getSplitHash().equals("00000000000000000000000000000000") ||
-                 request.getSplitHash().equals("ffffffffffffffffffffffffffffffff"))) {
-            throw new LogException(ErrorCodes.INVALID_PARAMETER, "splitHash must be 32 lowercase hex digits strictly inside the hash space", "");
-        }
-        ResponseMessage response = sendJson(request);
-        return new SplitGraphStoreShardResponse(response.getHeaders());
-    }
-
-    @Override
     public GetGraphStoreBaseSchemaResponse getGraphStoreBaseSchema(GetGraphStoreBaseSchemaRequest request) throws LogException {
         CodingUtils.assertParameterNotNull(request, "request");
         CodingUtils.assertStringNotNullOrEmpty(request.GetProject(), "project");
