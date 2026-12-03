@@ -14,9 +14,9 @@ import java.util.Collections;
 
 static void configureGraphStore(LogService client, String project, String store) throws LogException {
     GraphStoreFullTextIndex fullText = new GraphStoreFullTextIndex(" ,", false, false);
-    GraphStoreBaseSchema base = new GraphStoreBaseSchema(false, 86400L, true,
-        new GraphStoreVertexLayout("vl", "vid"),
-        new GraphStoreEdgeLayout(new GraphStoreEndpoint("sl", "sid"), "el", new GraphStoreEndpoint("tl", "tid")));
+    GraphStoreBaseSchema base = new GraphStoreBaseSchema(86400L, true,
+        new GraphStoreVertexLayout(Collections.singletonList("vl"), "vid"),
+        new GraphStoreEdgeLayout(new GraphStoreEndpoint(Collections.singletonList("sl"), "sid"), "el", new GraphStoreEndpoint(Collections.singletonList("tl"), "tid")));
     base.setFullTextIndex(fullText);
     client.createGraphStore(new CreateGraphStoreRequest(project, store, 2, base));
     GraphStoreIndexConfig full = new GraphStoreIndexConfig(true);
@@ -47,6 +47,46 @@ static void configureGraphStore(LogService client, String project, String store)
 }
 ```
 
+## Label components and CMS
+
+Use `List<String>` for `GraphStoreVertexLayout.label` and both `GraphStoreEndpoint.label` fields.
+`GraphStoreEdgeLayout.label` remains a single `String`. Array order is part of the binding.
+Ordinary stores use one component; CMS uses two components per vertex/endpoint. For example:
+
+```java
+GraphStoreBaseSchema cms = new GraphStoreBaseSchema(86400L, false,
+    new GraphStoreVertexLayout(Arrays.asList("__domain__", "__entity_type__"), "__entity_id__"),
+    new GraphStoreEdgeLayout(
+        new GraphStoreEndpoint(Arrays.asList("__src_domain__", "__src_entity_type__"), "__src_entity_id__"),
+        "__relation_type__",
+        new GraphStoreEndpoint(Arrays.asList("__dest_domain__", "__dest_entity_type__"), "__dest_entity_id__")));
+ClientConfiguration config = new ClientConfiguration();
+config.addDefaultHeader("x-graphstore-cms-mode", "true");
+config.addDefaultHeader("x-graphstore-time-state-enable", "true");
+// Pass config to the existing Client constructor before creating a CMS Store.
+```
+
+Import `com.aliyun.openservices.log.http.client.ClientConfiguration`, `java.util.Arrays` and
+`com.aliyun.openservices.log.common.*` for this snippet.
+The SDK accepts arrays and preserves their order; MetaService validates their length against the
+creation headers. Field names are supplied by the creator, not hardcoded in MetaService.
+Provide both layouts in either mode. `cmsMode`, `timeStateEnable` and `version` returned by Get
+are read-only metadata and are omitted from Create request bodies; they do not set creation headers.
+CollectionSchema creation uses one `collectionKeyValues` entry per actual label component
+(two for a CMS vertex, five for a CMS edge); no joined `domain@type` keys are generated.
+
+Get/List `graph.label` is a `List<String>` for vertices and a `String` for edges, exposed as
+`Object` in `GraphStoreCollectionGraph` to retain the native JSON type. Edge `sourceLabel`
+and `targetLabel` are `List<String>`. For example:
+
+```json
+{"label":"contains","sourceLabel":["acs","acs.ack.cluster"],"targetLabel":["acs","acs.ack.nodepool"]}
+```
+
+Use `graphLayout` to interpret `graph.label`. Create excludes this read-only `graph` view;
+Update uses the existing mutable-only DTO. This version changes the old scalar vertex/endpoint
+binding contract; migrate callers to lists and deploy with the matching label-array server.
+
 ## Runnable CRUD sample (Java 8)
 
 [`GraphStoreSample.java`](src/main/java/com/aliyun/openservices/log/sample/GraphStoreSample.java)
@@ -56,12 +96,9 @@ own unique `graphstore-sample-*` Store, waits for READY, reads Store/BaseSchema,
 `pageSize=1` and the returned opaque token.
 
 The sample constructs standard `Logs.LogGroup` messages directly in Java. Each Log carries
-`__layout__` (`vertex`/`edge`), `__method__` (`create`/`update`/`delete`), and the logical key
+`__layout__` (`vertex`/`edge`), `__method__` (`Create`/`Update`/`Delete`/`Revise`, case-sensitive), and the logical key
 and property fields defined by BaseSchema. The person properties are name (STRING) and age
-(INT); the edge has a weight (DOUBLE) property set to 1.0. The current Worker requires a
-nonempty property payload for non-DELETE events, so this sample includes a real edge
-property. An invalid event can cause its entire Worker package to be rejected after the
-HTTP ACK; empty-property edge creation is outside this runnable example.
+(INT); the edge has a weight (DOUBLE) property set to 1.0. Front requires a property for each Create, Update or Revise event and rejects the entire request with HTTP 400 if a record violates that rule. Delete events carry only their keys.
 It writes Alice, Bob and a knows edge, verifies exact query results, updates Alice's age from 30 to 31 using the complete property set,
 deletes the edge and vertices, and verifies empty results after each deletion. Values such
 as INT properties use decimal text; SDK compression is LZ4. Queries use Unix seconds and
@@ -126,10 +163,10 @@ compatibility overload. HTTP still uses `baseSchema`, `value`, `collectionSchema
 
 | Model | Fields and meaning |
 | --- | --- |
-| BaseSchema | Required timeStateEnable, positive int64 ttlSeconds, indexEnable, vertexLayout and edgeLayout; commonFieldNames defaults to []; optional fullTextIndex. |
-| VertexLayout | Fixed read-only name vertex; required label/id **field names**. Optional ck/pk/routeKey and keyIndexConfigs. |
+| BaseSchema | Required positive int64 ttlSeconds and indexEnable. Supply both vertexLayout and edgeLayout in every mode. commonFieldNames defaults to []. fullTextIndex is optional. |
+| VertexLayout | Fixed read-only name vertex; required ordered label **field-name array** and single id **field name**. Optional ck/pk/routeKey and keyIndexConfigs. |
 | EdgeLayout | Fixed read-only name edge; required source/target Endpoint and label field name; the same optional keys/index map. |
-| Endpoint | Required nonempty label/id field names. |
+| Endpoint | Required ordered label field-name array and single nonempty id field name. |
 | CollectionSchema | Required nonempty name/description, graphLayout (vertex/edge), collectionKeyValues and fields arrays. Optional positive int64 ttlSeconds. |
 | CollectionSchemaUpdate | Required name/description and complete replacement fields array; optional positive ttlSeconds. No layout or CK mutation fields. |
 | CollectionKeyValue | Required nonempty name and string value; value may be empty. These are logical constants, not arbitrary binary PB values. |
@@ -137,13 +174,16 @@ compatibility overload. HTTP still uses `baseSchema`, `value`, `collectionSchema
 | IndexConfig | Required enable; optional FullTextIndex or empty RangeIndex. Enabled with neither selects Exact. |
 | FullTextIndex | Required nonempty token string, caseSensitive and chn; optional nonempty optionToken string. |
 
+GraphStore creation uses the layouts and properties from the public schema model. Custom HTTP headers
+can be configured per client with `ClientConfiguration.addDefaultHeader`.
+
 Base TTL must be positive. Collection TTL unset/null inherits BaseSchema; an explicit value
 must be positive and overrides the Base TTL in seconds. Zero and negative TTLs are invalid.
 Update is replacement: unset/null TTL restores inheritance.
 Required `fields` and `collectionKeyValues` arrays may be empty. Optional keys are omitted when
-unset; explicit empty lists remain empty lists. Vertex defaults are ck=[label], pk=[id],
-routeKey=[label]; Edge defaults are ck=[source.label,label,target.label],
-pk=[source.id,target.id], routeKey=[source.label]. Defaults, valid key projections, index
+unset; explicit empty lists remain empty lists. Vertex defaults are ck=label, pk=[id],
+routeKey=label+[id]; Edge defaults are ck=source.label+[label]+target.label,
+pk=[source.id,target.id], routeKey=source.label+[source.id] (`+` concatenates arrays). Defaults, valid key projections, index
 combinations, token rules, physical IDs/roles/versions and logical-to-physical compilation belong
 to the service. Schema values use native FastJSON binding; missing members remain null and
 unknown members are ignored. Schema validation belongs to the service. Update name equality
@@ -185,8 +225,8 @@ GetGraphStoreDataResponse rows = client.getGraphStoreData(
 ```
 
 Standard LogGroup serialization, exact bytes, checkBodyRawSize and native NONE/LZ4/ZSTD/GZIP
-(wire deflate) are preserved. LZ4 defaults; null compression is invalid; valid empty groups
-are sent. Writes use sendLogBytes/SendData, queries use SendData; retryDisabled and network
+(wire deflate) are preserved. LZ4 is the default. Null compression is invalid. The SDK can send an empty group,
+which the service rejects with HTTP 400. Writes use sendLogBytes/SendData, queries use SendData; retryDisabled and network
 budgets are unchanged. Query start/end are long with closed [start,end], 0 <= start <= end;
 the three-argument constructor defaults to [0,4294967295]. Session is optional and opaque.
 
@@ -201,7 +241,7 @@ Real decode/decompression errors, including checked LogException from LZ4Encoder
 BadResponse with HTTP/requestId/cause, without parser retries or partial rows.
 
 ACK does not promise visibility/durability; timeouts may leave mutation results unknown and
-retries may duplicate delivery. Callers own convergence polling. All 14 GraphStore methods
+retries may duplicate delivery. Callers own convergence polling. The GraphStore methods
 stay on LogService; custom implementations must migrate. Each repository retains its own
 Maven coordinates/dependencies/version; no release is implied. Run native SDK tests with a
 hermetic selector and exclude functiontest sources from test compilation, then package with

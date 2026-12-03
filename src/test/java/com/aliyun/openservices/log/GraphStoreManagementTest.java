@@ -84,6 +84,28 @@ public class GraphStoreManagementTest {
     }
 
     @Test
+    public void createGraphStoreCarriesClientDefaultHeaders() throws Exception {
+        ClientConfiguration config = new ClientConfiguration();
+        config.addDefaultHeader("x-graphstore-cms-mode", "true");
+        config.addDefaultHeader("x-graphstore-time-state-enable", "true");
+        CapturingClient client = new CapturingClient(config);
+        GraphStoreBaseSchema schema = base();
+        schema.getVertexLayout().setLabel(Arrays.asList("domain", "type"));
+        schema.getEdgeLayout().getSource().setLabel(Arrays.asList("srcDomain", "srcType"));
+        schema.getEdgeLayout().getTarget().setLabel(Arrays.asList("destDomain", "destType"));
+        schema.setCmsMode(true);
+        schema.setTimeStateEnable(true);
+        client.createGraphStore(new CreateGraphStoreRequest("project", "store", 2, schema));
+        assertEquals("true", client.headers.get("x-graphstore-cms-mode"));
+        assertEquals("true", client.headers.get("x-graphstore-time-state-enable"));
+        JSONObject body = client.jsonBody().getJSONObject("baseSchema");
+        assertFalse(body.containsKey("cmsMode"));
+        assertFalse(body.containsKey("timeStateEnable"));
+        assertEquals(Arrays.asList("domain", "type"),
+                body.getJSONArray("graphLayouts").getJSONObject(0).getJSONArray("label"));
+    }
+
+    @Test
     public void baseSchemaUpdatePreservesFalseAndEmptyMaps() throws Exception {
         CapturingClient client = new CapturingClient();
         GraphStoreBaseSchemaUpdate update = new GraphStoreBaseSchemaUpdate();
@@ -151,6 +173,7 @@ public class GraphStoreManagementTest {
                 new GetGraphStoreCollectionSchemaRequest("project", "store", "9223372036854775807"));
         client.check(HttpMethod.GET, "/graphstore/store/collectionschemas/9223372036854775807");
         assertEquals("9223372036854775807", collection.getCollectionSchema().getName());
+        assertNull(collection.getCollectionSchema().getGraph());
 
         client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"collectionSchemas\":["
                 + SCHEMA + "],\"nextPageToken\":\"a+b/=&\"}";
@@ -170,6 +193,62 @@ public class GraphStoreManagementTest {
         result = client.listGraphStoreCollectionSchemas(page);
         assertNull(result.getNextPageToken());
         assertTrue(client.parameters.isEmpty());
+    }
+
+    @Test
+    public void collectionGraphIsReturnedByGetAndListAndOmittedFromCreate() throws Exception {
+        CapturingClient client = new CapturingClient();
+        String collection = "{\"name\":\"cms-edge-26\",\"description\":\"contains\",\"graphLayout\":\"edge\","
+                + "\"collectionKeyValues\":[{\"name\":\"srcDomain\",\"value\":\"acs\"},"
+                + "{\"name\":\"srcType\",\"value\":\"acs.ack.cluster\"},"
+                + "{\"name\":\"relation\",\"value\":\"contains\"},"
+                + "{\"name\":\"destDomain\",\"value\":\"acs\"},"
+                + "{\"name\":\"destType\",\"value\":\"acs.ack.nodepool\"}],\"fields\":[],"
+                + "\"graph\":{\"label\":\"contains\",\"sourceLabel\":[\"acs\",\"acs.ack.cluster\"],"
+                + "\"targetLabel\":[\"acs\",\"acs.ack.nodepool\"]}}";
+        client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"collectionSchema\":" + collection + "}";
+        GraphStoreCollectionSchema schema = client.getGraphStoreCollectionSchema(
+                new GetGraphStoreCollectionSchemaRequest("project", "store", "cms-edge-26")).getCollectionSchema();
+        GraphStoreCollectionGraph graph = schema.getGraph();
+        assertNotNull(graph);
+        assertEquals("contains", graph.getLabel());
+        assertEquals(Arrays.asList("acs", "acs.ack.cluster"), graph.getSourceLabel());
+        assertEquals(Arrays.asList("acs", "acs.ack.nodepool"), graph.getTargetLabel());
+
+        client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"collectionSchemas\":[" + collection + "]}";
+        ListGraphStoreCollectionSchemasResponse list = client.listGraphStoreCollectionSchemas(
+                new ListGraphStoreCollectionSchemasRequest("project", "store"));
+        // The console proxy serializes list items back to JSON for the frontend.
+        JSONObject listed = JSONObject.parseObject(JSONObject.toJSONString(list.getCollectionSchemas().get(0)));
+        assertEquals(JSONObject.parseObject(collection), listed);
+
+        client.createGraphStoreCollectionSchema(new CreateGraphStoreCollectionSchemaRequest("project", "store", schema));
+        JSONObject expectedCreate = JSONObject.parseObject(collection);
+        expectedCreate.remove("graph");
+        assertEquals(expectedCreate, client.jsonBody().getJSONObject("value"));
+        assertSame(graph, schema.getGraph());
+    }
+
+    @Test
+    public void vertexGraphArraysSurviveGetAndList() throws Exception {
+        CapturingClient client = new CapturingClient();
+        for (java.util.List<String> labels : Arrays.asList(Collections.singletonList("person"),
+                Arrays.asList("acs", "acs.ack.cluster"))) {
+            JSONObject value = JSONObject.parseObject(JSONObject.toJSONString(collection("vertices")));
+            JSONObject graph = new JSONObject();
+            graph.put("label", labels);
+            value.put("graph", graph);
+            client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"collectionSchema\":" + value + "}";
+            GraphStoreCollectionSchema read = client.getGraphStoreCollectionSchema(
+                    new GetGraphStoreCollectionSchemaRequest("project", "store", "vertices")).getCollectionSchema();
+            assertEquals(labels, read.getGraph().getLabel());
+            client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"collectionSchemas\":[" + value + "]}";
+            GraphStoreCollectionSchema listed = client.listGraphStoreCollectionSchemas(
+                    new ListGraphStoreCollectionSchemasRequest("project", "store")).getCollectionSchemas().get(0);
+            assertEquals(value, JSONObject.parseObject(JSONObject.toJSONString(listed)));
+            client.createGraphStoreCollectionSchema(new CreateGraphStoreCollectionSchemaRequest("project", "store", read));
+            assertFalse(client.jsonBody().getJSONObject("value").containsKey("graph"));
+        }
     }
 
     @Test
@@ -445,6 +524,10 @@ public class GraphStoreManagementTest {
             super("http://example.com", "key", "secret");
         }
 
+        CapturingClient(ClientConfiguration config) {
+            super("http://example.com", "key", "secret", config);
+        }
+
         JSONObject jsonBody() {
             return JSONObject.parseObject(new String(body, StandardCharsets.UTF_8));
         }
@@ -477,9 +560,9 @@ public class GraphStoreManagementTest {
         }
     }
     static GraphStoreBaseSchema base() {
-        return new GraphStoreBaseSchema(false, Long.MAX_VALUE, false,
-                new GraphStoreVertexLayout("vl", "vid"), new GraphStoreEdgeLayout(
-                new GraphStoreEndpoint("sl", "sid"), "el", new GraphStoreEndpoint("tl", "tid")));
+        return new GraphStoreBaseSchema(Long.MAX_VALUE, false,
+                new GraphStoreVertexLayout(Collections.singletonList("vl"), "vid"), new GraphStoreEdgeLayout(
+                new GraphStoreEndpoint(Collections.singletonList("sl"), "sid"), "el", new GraphStoreEndpoint(Collections.singletonList("tl"), "tid")));
     }
 
     static GraphStoreCollectionSchema collection(String name) {

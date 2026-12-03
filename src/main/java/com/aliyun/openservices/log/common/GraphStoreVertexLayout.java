@@ -7,8 +7,8 @@ import java.util.Map;
 /** Logical GraphStore schema; physical IDs, roles and versions remain service owned. */
 public class GraphStoreVertexLayout implements Serializable {
     private static final long serialVersionUID = 1L;
-    /** Required vertex label field name. */
-    private String label;
+    /** Ordered vertex label field names; cardinality is validated by the service. */
+    private List<String> label;
     /** Required vertex ID field name. */
     private String id;
     /** Null omits the key; an explicit empty list is preserved. Defaults and key rules belong to the service. */
@@ -22,7 +22,7 @@ public class GraphStoreVertexLayout implements Serializable {
 
     public GraphStoreVertexLayout() { }
 
-    public GraphStoreVertexLayout(String label, String id) {
+    public GraphStoreVertexLayout(List<String> label, String id) {
         this.label = label;
         this.id = id;
     }
@@ -30,9 +30,9 @@ public class GraphStoreVertexLayout implements Serializable {
     /** Fixed, read-only wire name. */
     public String getName() { return "vertex"; }
 
-    /** Required vertex label field name. */
-    public String getLabel() { return label; }
-    public void setLabel(String label) { this.label = label; }
+    /** Ordered vertex label field names; cardinality is validated by the service. */
+    public List<String> getLabel() { return label; }
+    public void setLabel(List<String> label) { this.label = label; }
 
     /** Required vertex ID field name. */
     public String getId() { return id; }

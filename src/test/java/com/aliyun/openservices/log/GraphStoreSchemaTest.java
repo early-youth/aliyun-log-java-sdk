@@ -65,17 +65,22 @@ public class GraphStoreSchemaTest {
         assertTrue(layouts.getJSONObject(0).getJSONArray("ck").isEmpty());
         assertFalse(layouts.getJSONObject(0).containsKey("pk"));
         encoded.put("ttlSeconds", new BigInteger(String.valueOf(Long.MAX_VALUE)));
-        encoded.put("timeStateEnable", "false");
+        encoded.put("timeStateEnable", true);
+        encoded.put("cmsMode", true);
         encoded.put("newOption", true);
         String before = encoded.toJSONString();
         GraphStoreBaseSchema read = GraphStoreSchemaCodec.readBaseSchema(encoded);
         assertEquals(before, encoded.toJSONString());
         assertEquals(Long.valueOf(Long.MAX_VALUE), read.getTtlSeconds());
-        assertFalse(read.getTimeStateEnable());
         assertTrue(read.getVertexLayout().getKeyIndexConfigs().get("vl").getEnable());
         assertNull(read.getCommonFieldNames());
         assertEquals("edge", read.getEdgeLayout().getName());
-        assertFalse(wire(GraphStoreSchemaCodec.encode(read)).containsKey("newOption"));
+        JSONObject reencoded = wire(GraphStoreSchemaCodec.encode(read));
+        assertEquals(Boolean.TRUE, read.getTimeStateEnable());
+        assertEquals(Boolean.TRUE, reencoded.getBoolean("timeStateEnable"));
+        assertEquals(Boolean.TRUE, read.getCmsMode());
+        assertEquals(Boolean.TRUE, reencoded.getBoolean("cmsMode"));
+        assertFalse(reencoded.containsKey("newOption"));
     }
 
     @Test
@@ -110,7 +115,6 @@ public class GraphStoreSchemaTest {
         assertNull(GraphStoreSchemaCodec.readBaseSchema(null));
         GraphStoreBaseSchema base = GraphStoreSchemaCodec.readBaseSchema(new JSONObject());
         assertNull(base.getTtlSeconds());
-        assertNull(base.getTimeStateEnable());
         assertNull(base.getIndexEnable());
         assertNull(base.getCommonFieldNames());
         assertNull(base.getVertexLayout());
@@ -133,6 +137,33 @@ public class GraphStoreSchemaTest {
         assertNull(base.getVertexLayout().getId());
         assertNull(base.getVertexLayout().getLabel());
         assertNull(base.getEdgeLayout());
+    }
+
+    @Test
+    public void labelArraysRoundTripWithoutSdkModeValidation() {
+        for (java.util.List<String> labels : Arrays.asList(
+                Collections.singletonList("kind"), Arrays.asList("tenant", "kind"),
+                Arrays.asList("one", "two", "three"), Collections.<String>emptyList())) {
+            GraphStoreBaseSchema base = new GraphStoreBaseSchema(3600L, false,
+                    new GraphStoreVertexLayout(labels, "id"),
+                    new GraphStoreEdgeLayout(new GraphStoreEndpoint(labels, "sid"), "relation",
+                            new GraphStoreEndpoint(labels, "tid")));
+            base.setCmsMode(true);
+            base.setTimeStateEnable(true);
+            JSONObject json = GraphStoreSchemaCodec.encode(base);
+            GraphStoreBaseSchema read = GraphStoreSchemaCodec.readBaseSchema(json);
+            assertEquals(labels, read.getVertexLayout().getLabel());
+            assertEquals(labels, read.getEdgeLayout().getSource().getLabel());
+            assertEquals(labels, read.getEdgeLayout().getTarget().getLabel());
+            assertEquals("relation", read.getEdgeLayout().getLabel());
+            com.aliyun.openservices.log.request.CreateGraphStoreRequest request =
+                    new com.aliyun.openservices.log.request.CreateGraphStoreRequest("p", "s", 2, read);
+            JSONObject body = ((JSONObject) request.getBody()).getJSONObject("baseSchema");
+            assertFalse(body.containsKey("cmsMode"));
+            assertFalse(body.containsKey("timeStateEnable"));
+            assertEquals(labels, body.getJSONArray("graphLayouts").getJSONObject(0).getJSONArray("label"));
+            assertEquals(Boolean.TRUE, read.getCmsMode());
+        }
     }
 
     private static JSONObject wire(Object value) {

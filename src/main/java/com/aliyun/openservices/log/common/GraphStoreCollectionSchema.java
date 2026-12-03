@@ -18,6 +18,8 @@ public class GraphStoreCollectionSchema implements Serializable {
     private Long ttlSeconds;
     /** Required property array; an empty array is valid. */
     private List<GraphStoreFieldSchema> fields;
+    /** Response-only logical labels; absent when the service does not provide the graph view. */
+    private GraphStoreCollectionGraph graph;
 
     public GraphStoreCollectionSchema() { }
 
@@ -52,4 +54,7 @@ public class GraphStoreCollectionSchema implements Serializable {
     /** Required property array; an empty array is valid. */
     public List<GraphStoreFieldSchema> getFields() { return fields; }
     public void setFields(List<GraphStoreFieldSchema> fields) { this.fields = fields; }
+
+    public GraphStoreCollectionGraph getGraph() { return graph; }
+    public void setGraph(GraphStoreCollectionGraph graph) { this.graph = graph; }
 }

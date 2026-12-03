@@ -78,12 +78,12 @@ public class GraphStoreSample {
     }
 
     private void run() throws Exception {
-        // TTL 必须为正数，本例设置为 86400 秒（1 天），同时关闭时态和索引。
+        // TTL 必须为正数，本例设置为 86400 秒（1 天），关闭索引。
         // vl/vid 等指定写入字段名，person/knows 才是后续写入的标签值。
-        GraphStoreBaseSchema base = new GraphStoreBaseSchema(false, 86400L, false,
-                new GraphStoreVertexLayout("vl", "vid"),
-                new GraphStoreEdgeLayout(new GraphStoreEndpoint("sl", "sid"), "el",
-                        new GraphStoreEndpoint("tl", "tid")));
+        GraphStoreBaseSchema base = new GraphStoreBaseSchema(86400L, false,
+                new GraphStoreVertexLayout(Collections.singletonList("vl"), "vid"),
+                new GraphStoreEdgeLayout(new GraphStoreEndpoint(Collections.singletonList("sl"), "sid"), "el",
+                        new GraphStoreEndpoint(Collections.singletonList("tl"), "tid")));
         // Create 失败时服务端仍可能已创建资源，先输出唯一名称，便于结果未知时核对。
         printResponse("CreateGraphStore", client.createGraphStore(
                 new CreateGraphStoreRequest(project, store, 1, base)));
@@ -166,24 +166,24 @@ public class GraphStoreSample {
 
     private void writeAndQuery() throws Exception {
         // 同一个标准 LogGroup 可包含顶点和边；INT/DOUBLE 属性仍以十进制字符串传入。
-        write(log("vertex", "create", "vl", "person", "vid", ALICE_ID, "name", "Alice", "age", "30"),
-                log("vertex", "create", "vl", "person", "vid", BOB_ID, "name", "Bob", "age", "28"),
-                log("edge", "create", "sl", "person", "sid", ALICE_ID, "el", "knows", "tl", "person", "tid", BOB_ID, "weight", "1.0"));
+        write(log(GraphStoreLayoutType.VERTEX, "Create", "vl", "person", "vid", ALICE_ID, "name", "Alice", "age", "30"),
+                log(GraphStoreLayoutType.VERTEX, "Create", "vl", "person", "vid", BOB_ID, "name", "Bob", "age", "28"),
+                log(GraphStoreLayoutType.EDGE, "Create", "sl", "person", "sid", ALICE_ID, "el", "knows", "tl", "person", "tid", BOB_ID, "weight", "1.0"));
         waitForRows(PERSON_QUERY, Arrays.asList("name", "age"),
                 Arrays.asList(Arrays.asList(typedValue("String", "Alice"), typedValue("Integer", "30")), Arrays.asList(typedValue("String", "Bob"), typedValue("Integer", "28"))));
         waitForRows(EDGE_QUERY, Arrays.asList("source", "target"),
                 Collections.singletonList(Arrays.asList(typedValue("String", "Alice"), typedValue("String", "Bob"))));
 
         // 实体 update 携带完整属性集合：只改 age 时仍需保留 name。
-        write(log("vertex", "update", "vl", "person", "vid", ALICE_ID, "name", "Alice", "age", "31"));
+        write(log(GraphStoreLayoutType.VERTEX, "Update", "vl", "person", "vid", ALICE_ID, "name", "Alice", "age", "31"));
         waitForRows(PERSON_QUERY, Arrays.asList("name", "age"),
                 Arrays.asList(Arrays.asList(typedValue("String", "Alice"), typedValue("Integer", "31")), Arrays.asList(typedValue("String", "Bob"), typedValue("Integer", "28"))));
 
         // delete 只需标识实体的键字段；本例先删边，再删顶点，并分别查询确认。
-        write(log("edge", "delete", "sl", "person", "sid", ALICE_ID, "el", "knows", "tl", "person", "tid", BOB_ID));
+        write(log(GraphStoreLayoutType.EDGE, "Delete", "sl", "person", "sid", ALICE_ID, "el", "knows", "tl", "person", "tid", BOB_ID));
         waitForRows(EDGE_QUERY, Arrays.asList("source", "target"), Collections.<List<String>>emptyList());
-        write(log("vertex", "delete", "vl", "person", "vid", ALICE_ID),
-                log("vertex", "delete", "vl", "person", "vid", BOB_ID));
+        write(log(GraphStoreLayoutType.VERTEX, "Delete", "vl", "person", "vid", ALICE_ID),
+                log(GraphStoreLayoutType.VERTEX, "Delete", "vl", "person", "vid", BOB_ID));
         waitForRows(PERSON_QUERY, Arrays.asList("name", "age"), Collections.<List<String>>emptyList());
     }
 
@@ -211,10 +211,10 @@ public class GraphStoreSample {
                 + ", ttlSeconds=" + actual.getTtlSeconds() + ", fields=" + names);
     }
 
-    private static Logs.Log log(String layout, String method, String... fields) {
+    private static Logs.Log log(GraphStoreLayoutType layout, String method, String... fields) {
         // Log.time 使用 Unix 秒；两个保留字段声明布局和操作，后续参数按字段名/值成对传入。
         Logs.Log.Builder log = Logs.Log.newBuilder().setTime((int) (System.currentTimeMillis() / 1000L));
-        log.addContents(Logs.Log.Content.newBuilder().setKey("__layout__").setValue(layout));
+        log.addContents(Logs.Log.Content.newBuilder().setKey("__layout__").setValue(layout.getValue()));
         log.addContents(Logs.Log.Content.newBuilder().setKey("__method__").setValue(method));
         for (int i = 0; i < fields.length; i += 2) {
             log.addContents(Logs.Log.Content.newBuilder().setKey(fields[i]).setValue(fields[i + 1]));

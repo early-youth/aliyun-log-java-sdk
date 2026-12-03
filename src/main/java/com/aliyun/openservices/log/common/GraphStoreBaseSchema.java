@@ -8,7 +8,9 @@ public class GraphStoreBaseSchema implements Serializable {
     private static final long serialVersionUID = 1L;
     /** Read-only Store version assigned by Master. */
     private Long version;
-    /** Required time state setting. */
+    /** Read-only mode selected by the creation header. */
+    private Boolean cmsMode;
+    /** Read-only time-state mode selected by the creation header. */
     private Boolean timeStateEnable;
     /** Required positive seconds; validated by the service. */
     private Long ttlSeconds;
@@ -18,27 +20,28 @@ public class GraphStoreBaseSchema implements Serializable {
     private Boolean indexEnable;
     /** Optional global FullText configuration. */
     private GraphStoreFullTextIndex fullTextIndex;
-    /** Required vertex layout; encoded within graphLayouts. */
+    /** Required vertex layout; supplied together with edgeLayout. */
     private GraphStoreVertexLayout vertexLayout;
-    /** Required edge layout; encoded within graphLayouts. */
+    /** Required edge layout; supplied together with vertexLayout. */
     private GraphStoreEdgeLayout edgeLayout;
 
     public GraphStoreBaseSchema() { }
 
+    public Boolean getCmsMode() { return cmsMode; }
+    public void setCmsMode(Boolean cmsMode) { this.cmsMode = cmsMode; }
+
+    public Boolean getTimeStateEnable() { return timeStateEnable; }
+    public void setTimeStateEnable(Boolean timeStateEnable) { this.timeStateEnable = timeStateEnable; }
+
     public Long getVersion() { return version; }
     public void setVersion(Long version) { this.version = version; }
 
-    public GraphStoreBaseSchema(Boolean timeStateEnable, Long ttlSeconds, Boolean indexEnable, GraphStoreVertexLayout vertexLayout, GraphStoreEdgeLayout edgeLayout) {
-        this.timeStateEnable = timeStateEnable;
+    public GraphStoreBaseSchema(Long ttlSeconds, Boolean indexEnable, GraphStoreVertexLayout vertexLayout, GraphStoreEdgeLayout edgeLayout) {
         this.ttlSeconds = ttlSeconds;
         this.indexEnable = indexEnable;
         this.vertexLayout = vertexLayout;
         this.edgeLayout = edgeLayout;
     }
-
-    /** Required time state setting. */
-    public Boolean getTimeStateEnable() { return timeStateEnable; }
-    public void setTimeStateEnable(Boolean timeStateEnable) { this.timeStateEnable = timeStateEnable; }
 
     /** Required positive seconds; validated by the service. */
     public Long getTtlSeconds() { return ttlSeconds; }
@@ -56,11 +59,11 @@ public class GraphStoreBaseSchema implements Serializable {
     public GraphStoreFullTextIndex getFullTextIndex() { return fullTextIndex; }
     public void setFullTextIndex(GraphStoreFullTextIndex fullTextIndex) { this.fullTextIndex = fullTextIndex; }
 
-    /** Required vertex layout; encoded within graphLayouts. */
+    /** Vertex layout; encoded within graphLayouts. */
     public GraphStoreVertexLayout getVertexLayout() { return vertexLayout; }
     public void setVertexLayout(GraphStoreVertexLayout vertexLayout) { this.vertexLayout = vertexLayout; }
 
-    /** Required edge layout; encoded within graphLayouts. */
+    /** Edge layout; encoded within graphLayouts. */
     public GraphStoreEdgeLayout getEdgeLayout() { return edgeLayout; }
     public void setEdgeLayout(GraphStoreEdgeLayout edgeLayout) { this.edgeLayout = edgeLayout; }
 }

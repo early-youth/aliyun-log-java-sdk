@@ -36,10 +36,14 @@ public final class GraphStoreSchemaCodec {
     public static JSONObject encode(GraphStoreBaseSchema value) {
         if (value == null) return null;
         JSONObject result = (JSONObject) JSON.toJSON(value);
-        JSONArray layouts = new JSONArray(2);
-        layouts.add(result.remove("vertexLayout"));
-        layouts.add(result.remove("edgeLayout"));
-        result.put("graphLayouts", layouts);
+        Object vertex = result.remove("vertexLayout");
+        Object edge = result.remove("edgeLayout");
+        if (vertex != null || edge != null) {
+            JSONArray layouts = new JSONArray(2);
+            layouts.add(vertex);
+            layouts.add(edge);
+            result.put("graphLayouts", layouts);
+        }
         return result;
     }
 

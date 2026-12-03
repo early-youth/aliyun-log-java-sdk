@@ -45,7 +45,18 @@ public class CreateGraphStoreCollectionSchemaRequest extends BasicRequest {
     @Override
     public Object getBody() {
         JSONObject body = new JSONObject();
-        body.put("value", collectionSchema);
+        if (collectionSchema == null) {
+            body.put("value", null);
+            return body;
+        }
+        JSONObject value = new JSONObject();
+        value.put("name", collectionSchema.getName());
+        value.put("description", collectionSchema.getDescription());
+        value.put("graphLayout", collectionSchema.getGraphLayout());
+        value.put("collectionKeyValues", collectionSchema.getCollectionKeyValues());
+        value.put("ttlSeconds", collectionSchema.getTtlSeconds());
+        value.put("fields", collectionSchema.getFields());
+        body.put("value", value);
         return body;
     }
 }
