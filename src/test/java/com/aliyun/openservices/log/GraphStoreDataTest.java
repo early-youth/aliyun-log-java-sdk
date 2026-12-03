@@ -23,6 +23,12 @@ import com.aliyun.openservices.log.util.LZ4Encoder;
 import com.aliyun.openservices.log.util.ZSTDEncoder;
 import com.google.protobuf.ByteString;
 import org.apache.commons.codec.binary.Hex;
+import com.aliyun.openservices.log.request.DeleteGraphStoreRequest;
+import com.aliyun.openservices.log.http.signer.SlsV4Signer;
+import java.util.Collections;
+import java.util.TreeMap;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
@@ -46,6 +52,51 @@ public class GraphStoreDataTest {
         return Logs.LogGroup.newBuilder().addLogs(Logs.Log.newBuilder().setTime(1)
                 .addContents(Logs.Log.Content.newBuilder().setKey("binary").setValueBytes(ByteString.copyFrom(value))))
                 .build();
+    }
+
+    private static String signature(HttpMethod method, String path, SignVersion version, String token, Map<String, String> headers, byte[] body) throws Exception {
+        if (version == SignVersion.V4) {
+            return new SlsV4Signer(new StaticCredentialsProvider(new DefaultCredentials("key", "secret", token)), "cn-hangzhou")
+                    .signRequest(headers, method, path, Collections.<String, String>emptyMap(),
+                            body, headers.get(Consts.X_LOG_DATE));
+        }
+        StringBuilder canonical = new StringBuilder(method.toString()).append('\n')
+                .append(headers.getOrDefault(Consts.CONST_CONTENT_MD5, "")).append('\n')
+                .append(headers.getOrDefault(Consts.CONST_CONTENT_TYPE, "")).append('\n').append(headers.get(Consts.CONST_DATE)).append('\n');
+        for (Map.Entry<String, String> entry : new TreeMap<String, String>(headers).entrySet()) {
+            if (entry.getKey().startsWith("x-log-") || entry.getKey().startsWith("x-acs-")) {
+                canonical.append(entry.getKey()).append(':').append(entry.getValue()).append('\n');
+            }
+        }
+        canonical.append(path);
+        Mac mac = Mac.getInstance("HmacSHA1");
+        mac.init(new SecretKeySpec("secret".getBytes(StandardCharsets.UTF_8), "HmacSHA1"));
+        return "LOG key:" + java.util.Base64.getEncoder().encodeToString(mac.doFinal(canonical.toString().getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    public void cmsEditHeaderIsOptInForManagementAndDataWrites() throws Exception {
+        for (SignVersion version : new SignVersion[]{SignVersion.V1, SignVersion.V4}) {
+            for (boolean edit : new boolean[]{false, true}) {
+                ClientConfiguration config = new ClientConfiguration();
+                config.setSignatureVersion(version);
+                config.setRegion("cn-hangzhou");
+                if (edit) config.addDefaultHeader("x-log-cms-edit", "true");
+                try (Wire wire = new Wire(config, null)) {
+                    wire.expectedMethod = HttpMethod.DELETE;
+                    wire.client.deleteGraphStore(new DeleteGraphStoreRequest("project", "store"));
+                    assertEquals(edit ? "true" : null, wire.headers.get("x-log-cms-edit"));
+                    assertEquals(wire.headers.get(Consts.CONST_AUTHORIZATION),
+                            signature(HttpMethod.DELETE, "/graphstore/store", version, null, wire.headers, wire.body));
+                    wire.expectedMethod = HttpMethod.POST;
+                    Logs.LogGroup logs = group(new byte[0]);
+                    wire.client.postGraphStoreData(new PostGraphStoreDataRequest("project", "store", logs));
+                    assertEquals(edit ? "true" : null, wire.headers.get("x-log-cms-edit"));
+                    assertEquals(wire.headers.get(Consts.CONST_AUTHORIZATION),
+                            signature(HttpMethod.POST, "/graphstore/store/write", version, null, wire.headers, wire.body));
+                }
+            }
+        }
     }
 
     @Test
@@ -517,6 +568,8 @@ public class GraphStoreDataTest {
         final Map<String, String> responseHeaders = new HashMap<String, String>();
         byte[] body, responseBody = ROWS.getBytes(StandardCharsets.UTF_8);
 
+        HttpMethod expectedMethod = HttpMethod.POST;
+
         Wire(ClientConfiguration config, String token) {
             super(config);
             client = new Client("http://example.com", new StaticCredentialsProvider(
@@ -526,10 +579,10 @@ public class GraphStoreDataTest {
         @Override
         public ResponseMessage sendRequestCore(Request request, String charset) throws IOException {
             calls++;
-            assertEquals(HttpMethod.POST, request.getMethod());
+            assertEquals(expectedMethod, request.getMethod());
             uri = request.getUri();
             headers = new HashMap<String, String>(request.getHeaders());
-            body = IOUtils.readStreamAsByteArray(request.getContent());
+            body = request.getContent() == null ? new byte[0] : IOUtils.readStreamAsByteArray(request.getContent());
             if (networkFailures-- > 0) throw new ClientException("timeout", ClientErrorCode.SOCKET_TIMEOUT, "");
             ResponseMessage response = new ResponseMessage();
             response.setStatusCode(status);
