@@ -5,10 +5,12 @@ import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson.serializer.SerializerFeature;
 import com.aliyun.openservices.log.common.*;
 import com.aliyun.openservices.log.internal.GraphStoreSchemaCodec;
+import com.aliyun.openservices.log.request.CreateGraphStoreRequest;
 import org.junit.Test;
 import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import static org.junit.Assert.*;
 
 public class GraphStoreSchemaTest {
@@ -53,16 +55,72 @@ public class GraphStoreSchemaTest {
     }
 
     @Test
+    public void layoutKeysAreReadOnlyAndNeverSentOnCreate() {
+        for (boolean cms : new boolean[]{false, true}) {
+            JSONObject json = wire(GraphStoreSchemaCodec.encode(GraphStoreManagementTest.base()));
+            JSONArray layouts = json.getJSONArray("graphLayouts");
+            JSONObject v = layouts.getJSONObject(0);
+            JSONObject e = layouts.getJSONObject(1);
+            if (cms) {
+                v.put("label", Arrays.asList("domain", "vl"));
+                e.getJSONObject("source").put("label", Arrays.asList("sd", "sl"));
+                e.getJSONObject("target").put("label", Arrays.asList("td", "tl"));
+            }
+            v.put("ck", v.get("label"));
+            v.put("pk", Collections.singletonList("vid"));
+            v.put("routeKey", cms ? Arrays.asList("domain", "vl", "vid") : Arrays.asList("vl", "vid"));
+            e.put("ck", cms ? Arrays.asList("sd", "sl", "el", "td", "tl") : Arrays.asList("sl", "el", "tl"));
+            e.put("pk", Arrays.asList("sid", "tid"));
+            e.put("routeKey", cms ? Arrays.asList("sd", "sl", "sid") : Arrays.asList("sl", "sid"));
+            e.put("keyIndexConfigs", Collections.singletonMap("sid", new GraphStoreIndexConfig(true)));
+
+            GraphStoreBaseSchema read = GraphStoreSchemaCodec.readBaseSchema(wire(json));
+            GraphStoreVertexLayout vertex = read.getVertexLayout();
+            GraphStoreEdgeLayout edge = read.getEdgeLayout();
+            for (List<String> keys : Arrays.asList(vertex.getCk(), vertex.getPk(), vertex.getRouteKey(),
+                    edge.getCk(), edge.getPk(), edge.getRouteKey())) {
+                try {
+                    keys.add("extra");
+                    fail("writable layout keys");
+                } catch (UnsupportedOperationException expected) { }
+            }
+            JSONArray sent = wire(new CreateGraphStoreRequest("p", "s", 1, read).getBody())
+                    .getJSONObject("baseSchema").getJSONArray("graphLayouts");
+            for (int i = 0; i < 2; i++) {
+                JSONObject layout = sent.getJSONObject(i);
+                assertFalse(layout.containsKey("ck"));
+                assertFalse(layout.containsKey("pk"));
+                assertFalse(layout.containsKey("routeKey"));
+            }
+            assertTrue(sent.getJSONObject(1).getJSONObject("keyIndexConfigs").containsKey("sid"));
+            assertEquals(wire(json), wire(GraphStoreSchemaCodec.encode(read)));
+            if (cms) {
+                json.put("cmsMode", true);
+                json.put("pkPrefixLength", 8);
+                v.put("routeKey", Collections.singletonList("vid"));
+                e.put("routeKey", Collections.singletonList("sid"));
+                GraphStoreBaseSchema prefix = GraphStoreSchemaCodec.readBaseSchema(wire(json));
+                try {
+                    new CreateGraphStoreRequest("p", "s", 1, prefix).getBody();
+                    fail("ID-only routing was silently changed");
+                } catch (IllegalArgumentException expected) {
+                    assertTrue(expected.getMessage().contains("custom vertex routeKey"));
+                }
+            }
+        }
+    }
+
+    @Test
     public void baseLayoutMappingPreservesOptionalValuesAndInput() {
         GraphStoreBaseSchema base = GraphStoreManagementTest.base();
-        base.getVertexLayout().setCk(Collections.<String>emptyList());
         base.getVertexLayout().setKeyIndexConfigs(Collections.singletonMap("vl", new GraphStoreIndexConfig(true)));
         JSONObject encoded = wire(GraphStoreSchemaCodec.encode(base));
         assertFalse(encoded.containsKey("vertexLayout"));
         JSONArray layouts = encoded.getJSONArray("graphLayouts");
         assertEquals("vertex", layouts.getJSONObject(0).getString("name"));
         assertEquals("edge", layouts.getJSONObject(1).getString("name"));
-        assertTrue(layouts.getJSONObject(0).getJSONArray("ck").isEmpty());
+        assertFalse(layouts.getJSONObject(0).containsKey("ck"));
+        layouts.getJSONObject(0).put("ck", new JSONArray());
         assertFalse(layouts.getJSONObject(0).containsKey("pk"));
         encoded.put("ttlSeconds", new BigInteger(String.valueOf(Long.MAX_VALUE)));
         encoded.put("timeStateEnable", true);
@@ -71,6 +129,8 @@ public class GraphStoreSchemaTest {
         String before = encoded.toJSONString();
         GraphStoreBaseSchema read = GraphStoreSchemaCodec.readBaseSchema(encoded);
         assertEquals(before, encoded.toJSONString());
+        assertTrue(read.getVertexLayout().getCk().isEmpty());
+        assertNull(read.getVertexLayout().getPk());
         assertEquals(Long.valueOf(Long.MAX_VALUE), read.getTtlSeconds());
         assertTrue(read.getVertexLayout().getKeyIndexConfigs().get("vl").getEnable());
         assertNull(read.getCommonFieldNames());

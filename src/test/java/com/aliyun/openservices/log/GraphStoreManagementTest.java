@@ -84,6 +84,27 @@ public class GraphStoreManagementTest {
     }
 
     @Test
+    public void createRejectsCustomLayoutKeysBeforeSending() throws Exception {
+        CapturingClient client = new CapturingClient();
+        for (String key : Arrays.asList("ck", "pk", "routeKey")) {
+            JSONObject json = GraphStoreSchemaCodec.encode(base());
+            json.getJSONArray("graphLayouts").getJSONObject(1).put(key, Collections.singletonList("sid"));
+            client.responseBody = "{\"projectId\":1,\"storeName\":\"store\",\"baseSchema\":" + json.toJSONString() + "}";
+            GraphStoreBaseSchema read = client.getGraphStoreBaseSchema(
+                    new GetGraphStoreBaseSchemaRequest("project", "store")).getBaseSchema();
+            int calls = client.calls;
+            try {
+                client.createGraphStore(new CreateGraphStoreRequest("project", "copy", 1, read));
+                fail("custom " + key + " was silently discarded");
+            } catch (LogException expected) {
+                assertEquals(ErrorCodes.INVALID_PARAMETER, expected.GetErrorCode());
+                assertTrue(expected.GetErrorMessage().contains("custom edge " + key));
+            }
+            assertEquals(calls, client.calls);
+        }
+    }
+
+    @Test
     public void createGraphStoreCarriesClientDefaultHeaders() throws Exception {
         ClientConfiguration config = new ClientConfiguration();
         config.addDefaultHeader("x-graphstore-cms-mode", "true");

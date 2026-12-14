@@ -164,8 +164,8 @@ compatibility overload. HTTP still uses `baseSchema`, `value`, `collectionSchema
 | Model | Fields and meaning |
 | --- | --- |
 | BaseSchema | Required positive int64 ttlSeconds and indexEnable. Supply both vertexLayout and edgeLayout in every mode. commonFieldNames defaults to []. fullTextIndex is optional. |
-| VertexLayout | Fixed read-only name vertex; required ordered label **field-name array** and single id **field name**. Optional ck/pk/routeKey and keyIndexConfigs. |
-| EdgeLayout | Fixed read-only name edge; required source/target Endpoint and label field name; the same optional keys/index map. |
+| VertexLayout | Fixed read-only name vertex; required ordered label **field-name array** and single id **field name**. Read-only `ck`, `pk`, `routeKey`. Optional `keyIndexConfigs`. |
+| EdgeLayout | Fixed read-only name edge; required source/target Endpoint and label field name. Read-only `ck`, `pk`, `routeKey`. Optional `keyIndexConfigs`. |
 | Endpoint | Required ordered label field-name array and single nonempty id field name. |
 | CollectionSchema | Required nonempty name/description, graphLayout (vertex/edge), collectionKeyValues and fields arrays. Optional positive int64 ttlSeconds. |
 | CollectionSchemaUpdate | Required name/description and complete replacement fields array; optional positive ttlSeconds. No layout or CK mutation fields. |
@@ -180,12 +180,27 @@ can be configured per client with `ClientConfiguration.addDefaultHeader`.
 Base TTL must be positive. Collection TTL unset/null inherits BaseSchema; an explicit value
 must be positive and overrides the Base TTL in seconds. Zero and negative TTLs are invalid.
 Update is replacement: unset/null TTL restores inheritance.
-Required `fields` and `collectionKeyValues` arrays may be empty. Optional keys are omitted when
-unset; explicit empty lists remain empty lists. Vertex defaults are ck=label, pk=[id],
-routeKey=label+[id]; Edge defaults are ck=source.label+[label]+target.label,
-pk=[source.id,target.id], routeKey=source.label+[source.id] (`+` concatenates arrays). Defaults, valid key projections, index
-combinations, token rules, physical IDs/roles/versions and logical-to-physical compilation belong
-to the service. Schema values use native FastJSON binding; missing members remain null and
+Required `fields` and `collectionKeyValues` arrays may be empty.
+
+### Read-only layout keys
+
+`CreateGraphStore` sends the labels, IDs and optional `keyIndexConfigs` for each layout.
+The service derives the following keys for ordinary and CMS stores. The `+` operator concatenates arrays.
+
+| Layout | Collection key (`ck`) | Primary key (`pk`) | Default `routeKey` |
+| --- | --- | --- | --- |
+| Vertex | `label` | `[id]` | `label + [id]` |
+| Edge | `source.label + [label] + target.label` | `[source.id, target.id]` | `source.label + [source.id]` |
+
+Remove calls to `setCk`, `setPk` and `setRouteKey` when upgrading. The getters
+`getCk()`, `getPk()` and `getRouteKey()` return unmodifiable lists or `null` when absent.
+`GetGraphStoreBaseSchema` exposes the effective keys even for stores with custom layouts.
+Create omits all three keys and rejects a reused schema whose keys differ from these defaults
+before sending a request. This includes CMS stores with ID-only prefix routing.
+To create a store with default keys, build fresh layouts. Keep supplying `collectionKeyValues`
+when creating a collection, including two values per CMS vertex or five per CMS edge.
+
+Schema values use native FastJSON binding; missing members remain null and
 unknown members are ignored. Schema validation belongs to the service. Update name equality
 is checked when assembling the request path.
 

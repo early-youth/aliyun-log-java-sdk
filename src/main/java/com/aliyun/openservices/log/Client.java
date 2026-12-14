@@ -6543,7 +6543,9 @@ public class Client implements LogService {
             return encodeToUtf8(JSONObject.toJSONString(request.getBody(),
                     com.alibaba.fastjson.serializer.SerializerFeature.DisableCircularReferenceDetect));
         } catch (RuntimeException error) {
-            throw new LogException(ErrorCodes.INVALID_PARAMETER, "invalid GraphStore schema", error, "");
+            String message = error instanceof IllegalArgumentException && request instanceof CreateGraphStoreRequest
+                    ? error.getMessage() : "invalid GraphStore schema";
+            throw new LogException(ErrorCodes.INVALID_PARAMETER, message, error, "");
         }
     }
 

@@ -1,6 +1,8 @@
 package com.aliyun.openservices.log.common;
 
+import com.alibaba.fastjson.annotation.JSONField;
 import java.io.Serializable;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -13,11 +15,11 @@ public class GraphStoreEdgeLayout implements Serializable {
     private String label;
     /** Required target field names. */
     private GraphStoreEndpoint target;
-    /** Null omits the key; an explicit empty list is preserved. Defaults and key rules belong to the service. */
+    @JSONField(name = "ck")
     private List<String> ck;
-    /** Null omits the key; an explicit empty list is preserved. Defaults and key rules belong to the service. */
+    @JSONField(name = "pk")
     private List<String> pk;
-    /** Null omits the key; an explicit empty list is preserved. Defaults and key rules belong to the service. */
+    @JSONField(name = "routeKey")
     private List<String> routeKey;
     /** Optional typed key index configuration; null omits the field. */
     private Map<String, GraphStoreIndexConfig> keyIndexConfigs;
@@ -45,17 +47,20 @@ public class GraphStoreEdgeLayout implements Serializable {
     public GraphStoreEndpoint getTarget() { return target; }
     public void setTarget(GraphStoreEndpoint target) { this.target = target; }
 
-    /** Null omits the key; an explicit empty list is preserved. Defaults and key rules belong to the service. */
-    public List<String> getCk() { return ck; }
-    public void setCk(List<String> ck) { this.ck = ck; }
+    /** Collection key field names returned by the service, or null if absent. */
+    public List<String> getCk() {
+        return ck == null ? null : Collections.unmodifiableList(ck);
+    }
 
-    /** Null omits the key; an explicit empty list is preserved. Defaults and key rules belong to the service. */
-    public List<String> getPk() { return pk; }
-    public void setPk(List<String> pk) { this.pk = pk; }
+    /** Primary key field names returned by the service, or null if absent. */
+    public List<String> getPk() {
+        return pk == null ? null : Collections.unmodifiableList(pk);
+    }
 
-    /** Null omits the key; an explicit empty list is preserved. Defaults and key rules belong to the service. */
-    public List<String> getRouteKey() { return routeKey; }
-    public void setRouteKey(List<String> routeKey) { this.routeKey = routeKey; }
+    /** Routing key field names returned by the service, or null if absent. */
+    public List<String> getRouteKey() {
+        return routeKey == null ? null : Collections.unmodifiableList(routeKey);
+    }
 
     /** Optional typed key index configuration; null omits the field. */
     public Map<String, GraphStoreIndexConfig> getKeyIndexConfigs() { return keyIndexConfigs; }
